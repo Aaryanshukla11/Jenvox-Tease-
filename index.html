@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>JENVOX</title>
+<link rel="icon" type="image/png" href="favicon.png?v=2">
+<link rel="apple-touch-icon" href="favicon.png?v=2">
+<style>
+  *{box-sizing:border-box}
+  html{width:100%;min-height:100%;margin:0;background:#060609;scrollbar-width:none;-ms-overflow-style:none}
+  html::-webkit-scrollbar{display:none}
+  body{width:100%;min-height:100%;margin:0;font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,'Helvetica Neue',Arial,sans-serif;overscroll-behavior-x:none;background:#060609}
+  .scroll-track{position:relative;width:100%;height:340vh;pointer-events:none}
+  main{position:fixed;inset:0;width:100%;height:100%;isolation:isolate;overflow:hidden}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .brand{position:absolute;left:50%;top:34.5%;display:flex;flex-direction:column;align-items:center;margin:0;transform:translate(-50%,-50%);mix-blend-mode:screen;pointer-events:none;user-select:none;will-change:transform,opacity}
+  .logo-full{display:block;width:min(42vw,58vh);height:auto;pointer-events:none;user-select:none}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  .tagline,.origin,.footer-mark{position:absolute;left:50%;bottom:calc(max(9.5vh,64px) + env(safe-area-inset-bottom,0px));margin:0;transform:translateX(-50%);font-size:clamp(13px,1.25vw,18px);font-weight:400;letter-spacing:.012em;line-height:1.2;white-space:nowrap;pointer-events:none;user-select:none;will-change:transform,opacity}
+  .tagline{color:#c9b399}
+  .origin{color:#e2e0db;font-size:clamp(14px,1.35vw,20px);opacity:0}
+  .footer-mark{width:clamp(160px,16vw,240px);line-height:0;mix-blend-mode:screen;bottom:calc(max(8vh,52px) + env(safe-area-inset-bottom,0px));opacity:0}
+  .footer-mark img{display:block;width:100%;height:auto;pointer-events:none;user-select:none}
+  .chapter,.finale{position:absolute;left:50%;top:35%;display:flex;flex-direction:column;align-items:center;text-align:center;margin:0;padding:0 24px;transform:translate(-50%,-50%);opacity:0;pointer-events:none;user-select:none;will-change:transform,opacity}
+  .chapter-title{margin:0;font-size:clamp(28px,3.6vw,52px);font-weight:600;letter-spacing:-.015em;line-height:1.15;color:#f2f0ec;white-space:nowrap}
+  .chapter-sub{margin:clamp(12px,1.8vh,22px) 0 0;font-size:clamp(14px,1.35vw,20px);font-weight:400;letter-spacing:.012em;line-height:1.3;color:#c9b399;white-space:nowrap}
+  @media(max-aspect-ratio: 5/4){.brand{top:34%}.logo-full{width:70vw}.chapter,.finale{top:34%}}
+  @media(prefers-reduced-motion:no-preference){.logo-full{animation:arriveFade 1.45s cubic-bezier(.2,.65,.3,1) both}.tagline-inner{display:inline-block;animation:arriveUp 1.6s cubic-bezier(.2,.65,.3,1) both}@keyframes arriveFade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@keyframes arriveUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}}
+</style>
+</head>
+<body>
+<div class="scroll-track" aria-hidden="true"></div>
+<main aria-label="JENVOX">
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div class="brand" id="brand">
+    <h1 class="sr-only">JENVOX ITERNALS</h1>
+    <img class="logo-full" src="jenvox-logo.png" width="841" height="649" alt="JENVOX ITERNALS">
+  </div>
+  <p class="tagline" id="tagline"><span class="tagline-inner">The next chapter is taking shape.</span></p>
+  <section class="chapter" id="chapter" aria-label="Beyond the known">
+    <h2 class="chapter-title">Beyond the known.</h2>
+    <p class="chapter-sub">The next chapter is taking shape.</p>
+  </section>
+  <p class="origin" id="origin">A new perspective. From India.</p>
+  <section class="finale" id="finale" aria-label="The wait will be worth it">
+    <h2 class="chapter-title">The wait will be worth it.</h2>
+    <p class="chapter-sub">Until then, keep looking forward.</p>
+  </section>
+  <div class="footer-mark" id="footerMark"><img src="jenvox-wordmark.png" width="800" height="141" alt="JENVOX ITERNALS"></div>
+</main>
+<script>
+(()=>{
+  'use strict';
+  const canvas=document.getElementById('scene');
+  const motion=matchMedia('(prefers-reduced-motion: reduce)');
+  // Persistent normalized horizontal impact position. No idle timer/reset.
+  let target=.5,current=.5,width=1,height=1,raf=0,last=0,inside=false;
+  let renderer;
+  const vertex=`attribute vec2 aPosition; void main(){gl_Position=vec4(aPosition,0.,1.);}`;
+  const fragment=`precision highp float;
+  uniform vec2 uSize; uniform float uLight;
+  float gauss(float x,float s){return exp(-0.5*x*x/(s*s));}
+  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+  void main(){
+    vec2 uv=vec2(gl_FragCoord.x/uSize.x,1.-gl_FragCoord.y/uSize.y);
+    float aspect=uSize.x/uSize.y; float portrait=1.-smoothstep(.85,1.45,aspect);
+    float apex=mix(.647,.62,portrait); float sag=mix(.151,.106,portrait);
+    float halfW=aspect*.5; float R=(halfW*halfW+sag*sag)/(2.*sag);
+    float px=(uv.x-.5)*aspect;
+    float curve=apex+R-sqrt(max(.0001,R*R-px*px));
+    float dy=uv.y-curve;
+
+    // A single horizontal hotspot on the original curved horizon. The sky
+    // and foreground do not receive any pointer-position or upper-edge light.
+    float x=clamp(uLight,0.,1.);
+    float side=pow(max(0.,sin(3.14159265*uv.x)),.56);
+    float center=gauss(uv.x-x,.118);
+    float broad=gauss(uv.x-x,.268);
+    float narrow=gauss(uv.x-x,.052);
+    float reflection=gauss(uv.x-x,.066);
+    float grain=hash(gl_FragCoord.xy)-.5;
+    float band=1.-smoothstep(.15,.23,abs(dy));
+    float skyMask=1.-smoothstep(-.0015,.0015,dy);
+    vec3 sky=vec3(.023,.023,.030)+grain*.005;
+    vec3 ground=vec3(.014,.015,.022)+grain*.004;
+
+    // Warm scattering is constrained to the arc's immediate neighbourhood.
+    float halo=gauss(dy,.075)*(.17*center+.038*broad)*band;
+    float aureole=gauss(dy,.039)*(.36*center+.060*broad)*band;
+    float inner=gauss(dy,.0105)*(.43*center+.075*broad)*band;
+    float dawn=gauss(dy,.021)*narrow*band;
+    sky+=vec3(.79,.64,.54)*halo+vec3(1.,.80,.66)*aureole+vec3(1.,.85,.73)*inner+vec3(.28,.25,.21)*dawn;
+
+    float reflected=exp(-max(0.,dy)*31.)*(.165*center+.045*broad+.17*reflection)
+       *(1.-smoothstep(.095,.16,dy));
+    ground+=vec3(.60,.51,.45)*reflected;
+    vec3 col=mix(ground,sky,skyMask);
+
+    // The faint, stationary rim outlines the geometry; the only bright region
+    // is the hotspot at the tracked x. It stays bright even at screen edges.
+    float lineWidth=max(.00090,1.0/uSize.y);
+    float rim=gauss(dy,lineWidth)*(.14*side+.22*broad+.65*center);
+    float bloom=gauss(dy,.004)*(.050*side+.19*center+.065*broad);
+    col+=vec3(1.,.86,.70)*rim+vec3(1.,.72,.50)*bloom;
+    gl_FragColor=vec4(clamp(col,0.,1.),1.);
+  }`;
+  function webgl(){
+    const gl=canvas.getContext('webgl',{alpha:false,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:false,powerPreference:'low-power'});
+    if(!gl)return null;
+    function compile(type,source){const shader=gl.createShader(type);gl.shaderSource(shader,source);gl.compileShader(shader);if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));return shader;}
+    const p=gl.createProgram();gl.attachShader(p,compile(gl.VERTEX_SHADER,vertex));gl.attachShader(p,compile(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.useProgram(p);
+    const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+    const a=gl.getAttribLocation(p,'aPosition');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+    const size=gl.getUniformLocation(p,'uSize'),light=gl.getUniformLocation(p,'uLight');
+    return {type:'webgl',draw(x){gl.viewport(0,0,canvas.width,canvas.height);gl.uniform2f(size,canvas.width,canvas.height);gl.uniform1f(light,x);gl.drawArrays(gl.TRIANGLES,0,3)}};
+  }
+  function fallback(){
+    const old=document.getElementById('scene');const c=old.cloneNode();old.replaceWith(c);const ctx=c.getContext('2d'); if(!ctx) return null;
+    return {type:'canvas',canvas:c,draw(x){
+      const mix=(lo,hi,t)=>lo+(hi-lo)*t;
+      const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+      const w=c.width,h=c.height,portrait=1-clamp((w/h-.85)/.60,0,1);
+      const blend=portrait*portrait*(3-2*portrait),base=h*mix(.647,.62,blend),sag=h*mix(.151,.106,blend);
+      const R=(w*w/4+sag*sag)/(2*sag);
+      ctx.fillStyle='#060608';ctx.fillRect(0,0,w,h);
+      function arc(){ctx.beginPath();ctx.arc(w*.5,base+R,R,Math.PI*1.5-Math.asin(w/(2*R)),Math.PI*1.5+Math.asin(w/(2*R)));}
+      const grad=ctx.createLinearGradient(0,0,w,0);
+      // Sample the Gaussian falloff so the highlight remains visible at edges.
+      for(let i=0;i<=40;i++){
+        const u=i/40,d=u-x,body=Math.exp(-.5*d*d/(.118*.118)),wide=Math.exp(-.5*d*d/(.268*.268));
+        const opacity=clamp(.05+.22*wide+.73*body,0,1);
+        grad.addColorStop(u,'rgba(255,218,185,'+opacity.toFixed(4)+')');
+      }
+      function glow(alpha,blur,line){
+        ctx.save();ctx.strokeStyle=grad;ctx.globalAlpha=alpha;ctx.shadowColor='#eeb080';ctx.shadowBlur=h*blur;ctx.lineWidth=Math.max(1,h*line);arc();ctx.stroke();ctx.restore();
+      }
+      glow(.58,.065,.006);glow(.83,.018,.002);
+      arc();ctx.lineTo(w,h);ctx.lineTo(0,h);ctx.closePath();ctx.fillStyle='#040406';ctx.fill();
+      ctx.strokeStyle='#74655566';ctx.lineWidth=Math.max(1,h*.0011);arc();ctx.stroke();
+      glow(.74,.012,.0012);
+    }};
+  }
+  try{renderer=webgl()}catch(err){console.warn('WebGL unavailable; using Canvas fallback.',err)}
+  if(!renderer)renderer=fallback();if(!renderer)return;
+  function resize(){
+    const c=renderer.canvas||canvas;width=Math.max(1,innerWidth);height=Math.max(1,innerHeight);
+    const d=Math.min(devicePixelRatio||1,1.6,Math.sqrt(2400000/(width*height)));
+    c.width=Math.max(1,Math.round(width*d));c.height=Math.max(1,Math.round(height*d));
+    renderer.draw(current);
+  }
+  function request(){if(!raf&&!document.hidden&&inside)raf=requestAnimationFrame(tick)}
+  function tick(t){
+    raf=0;
+    if(!inside){last=0;return;}
+    const dt=last?Math.min(40,Math.max(1,t-last)):16.7;last=t;
+    const distance=Math.abs(target-current);
+    // No autonomous motion. Small, fast tracking steps maintain precision;
+    // large re-entry jumps interpolate from the frozen spot, never teleport.
+    const tau=distance>.18?68:32;
+    const follow=motion.matches?1:1-Math.exp(-dt/tau);
+    current+=(target-current)*follow;
+    if(Math.abs(target-current)<=.00025){current=target;last=0;renderer.draw(current);return;}
+    renderer.draw(current);request();
+  }
+  function point(e){
+    if(!Number.isFinite(e.clientX))return;
+    inside=true;target=Math.max(0,Math.min(1,e.clientX/width));
+    if(Math.abs(target-current)>.000001)request();
+  }
+  function hold(){
+    // Freeze exactly what was last rendered, including a mid-transition exit.
+    // Entering browser chrome, losing focus or hiding the tab never resets x.
+    inside=false;target=current;last=0;
+    if(raf){cancelAnimationFrame(raf);raf=0;}
+  }
+  window.addEventListener('pointermove',point,{passive:true});
+  window.addEventListener('pointerdown',point,{passive:true});
+  document.documentElement.addEventListener('pointerenter',point,{passive:true});
+  document.documentElement.addEventListener('pointerleave',hold);
+  window.addEventListener('pointerout',e=>{if(e.relatedTarget===null)hold()});
+  window.addEventListener('blur',hold);
+  window.addEventListener('pointercancel',hold);
+  window.addEventListener('pointerup',e=>{if(e.pointerType==='touch')hold()},{passive:true});
+  window.addEventListener('resize',resize,{passive:true});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)hold();else renderer.draw(current)});
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();hold();renderer=fallback();if(renderer)resize()});
+  resize();
+
+  // Scroll-driven transition across 3 scenes while keeping the horizon fixed.
+  const brand=document.getElementById('brand');
+  const tagline=document.getElementById('tagline');
+  const chapter=document.getElementById('chapter');
+  const origin=document.getElementById('origin');
+  const finale=document.getElementById('finale');
+  const footerMark=document.getElementById('footerMark');
+  const clamp01=v=>Math.max(0,Math.min(1,v));
+  const smooth=t=>t*t*(3-2*t);
+  let scrollTarget=0,scrollCur=0,scrollRaf=0;
+  function applyScroll(p){
+    // Scene 1: brand logo + bottom tagline
+    const exitBrand=smooth(clamp01(p/0.25));
+    const exitTag=smooth(clamp01(p/0.2));
+    brand.style.opacity=(1-exitBrand).toFixed(4);
+    brand.style.transform=`translate(-50%, calc(-50% - ${(exitBrand*11).toFixed(2)}vh)) scale(${(1-exitBrand*0.04).toFixed(4)})`;
+    tagline.style.opacity=(1-exitTag).toFixed(4);
+    tagline.style.transform=`translate(-50%, ${(-exitTag*16).toFixed(2)}px)`;
+
+    // Scene 2: "Beyond the known." + "A new perspective. From India."
+    const enterChapter=smooth(clamp01((p-0.22)/0.22));
+    const exitChapter=smooth(clamp01((p-0.58)/0.2));
+    const chapterAlpha=enterChapter*(1-exitChapter);
+    const chapterY=(1-enterChapter)*30 - exitChapter*36;
+    chapter.style.opacity=chapterAlpha.toFixed(4);
+    chapter.style.transform=`translate(-50%, calc(-50% + ${chapterY.toFixed(2)}px))`;
+
+    const enterOrigin=smooth(clamp01((p-0.26)/0.2));
+    const exitOrigin=smooth(clamp01((p-0.58)/0.18));
+    const originAlpha=enterOrigin*(1-exitOrigin);
+    const originY=(1-enterOrigin)*14 - exitOrigin*14;
+    origin.style.opacity=originAlpha.toFixed(4);
+    origin.style.transform=`translate(-50%, ${originY.toFixed(2)}px)`;
+
+    // Scene 3: "The wait will be worth it." + bottom "JENVOX"
+    const enterFinale=smooth(clamp01((p-0.72)/0.24));
+    const enterFooter=smooth(clamp01((p-0.76)/0.24));
+    finale.style.opacity=enterFinale.toFixed(4);
+    finale.style.transform=`translate(-50%, calc(-50% + ${((1-enterFinale)*30).toFixed(2)}px))`;
+    footerMark.style.opacity=enterFooter.toFixed(4);
+    footerMark.style.transform=`translate(-50%, ${((1-enterFooter)*14).toFixed(2)}px)`;
+  }
+  function readScroll(){
+    const max=Math.max(1,document.documentElement.scrollHeight-innerHeight);
+    return clamp01(scrollY/max);
+  }
+  function scrollTick(){
+    scrollRaf=0;
+    const diff=scrollTarget-scrollCur;
+    if(motion.matches||Math.abs(diff)<0.001){
+      scrollCur=scrollTarget;
+      applyScroll(scrollCur);
+      return;
+    }
+    scrollCur+=diff*0.14;
+    applyScroll(scrollCur);
+    scrollRaf=requestAnimationFrame(scrollTick);
+  }
+  function onScroll(){
+    scrollTarget=readScroll();
+    if(motion.matches){scrollCur=scrollTarget;applyScroll(scrollCur);return;}
+    if(!scrollRaf)scrollRaf=requestAnimationFrame(scrollTick);
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});
+  window.addEventListener('resize',onScroll,{passive:true});
+  scrollTarget=scrollCur=readScroll();
+  applyScroll(scrollCur);
+})();
+</script>
+</body>
+</html>
